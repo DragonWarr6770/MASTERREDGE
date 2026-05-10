@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MASTERR_EDGE_ARBITRAGE v2.0</title>
+    <style>
+        :root {
+            --bg: #0a0a0a;
+            --accent: #00f2ff;
+            --green: #00ff88;
+            --red: #ff3366;
+            --gold: #D4AF37;
+        }
+        
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            background: var(--bg);
+            color: var(--accent);
+            font-family: 'Consolas', 'Courier New', monospace;
+            padding: 20px;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 25px;
+            border-bottom: 2px solid var(--gold);
+            padding-bottom: 15px;
+        }
+
+        .title {
+            font-size: 2rem;
+            letter-spacing: 4px;
+            color: var(--gold);
+            text-shadow: 0 0 15px var(--gold);
+        }
+
+        .subtitle {
+            font-size: 0.95rem;
+            opacity: 0.7;
+            margin-top: 5px;
+        }
+
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            background: #1a1a1a;
+            color: var(--accent);
+            border: 1px solid var(--accent);
+            padding: 10px 18px;
+            cursor: pointer;
+            font-family: inherit;
+            transition: all 0.3s;
+        }
+
+        button:hover {
+            background: var(--accent);
+            color: black;
+        }
+
+        .add-symbol {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        input {
+            background: #111;
+            border: 1px solid var(--accent);
+            color: var(--accent);
+            padding: 10px;
+            font-family: inherit;
+        }
+
+        table {
+            width: 100%;
+            max-width: 1100px;
+            margin: 0 auto;
+            border-collapse: collapse;
+            background: rgba(20, 20, 20, 0.8);
+            border: 1px solid var(--gold);
+        }
+
+        th {
+            background: rgba(212, 175, 55, 0.1);
+            padding: 14px 12px;
+            text-align: left;
+            border-bottom: 2px solid var(--gold);
+            color: var(--gold);
+        }
+
+        td {
+            padding: 14px 12px;
+            border-bottom: 1px solid #222;
+        }
+
+        tr:hover {
+            background: rgba(0, 242, 255, 0.08);
+        }
+
+        .symbol {
+            font-weight: bold;
+            color: white;
+        }
+
+        .bid { color: #00ffaa; }
+        .ask { color: #ffaa00; }
+
+        .spread-tight { color: var(--green); font-weight: bold; }
+        .spread-wide { color: var(--red); font-weight: bold; }
+
+        .status-bar {
+            margin-top: 20px;
+            text-align: center;
+            font-size: 0.9rem;
+            opacity: 0.8;
+        }
+
+        .last-update {
+            font-size: 0.85rem;
+            opacity: 0.6;
+        }
+
+        .live-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            background: var(--green);
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="title">MASTERR_EDGE_ARBITRAGE</div>
+        <div class="subtitle">v2.0 — REAL-TIME SPREAD CAPTURE ENGINE</div>
+    </header>
+
+    <div class="controls">
+        <button onclick="refreshAll()">REFRESH NOW</button>
+        <div class="add-symbol">
+            <input type="text" id="new-symbol" placeholder="e.g. DOGEUSDT" style="width:180px;">
+            <button onclick="addSymbol()">ADD PAIR</button>
+        </div>
+        <button onclick="resetSymbols()">RESET TO DEFAULT</button>
+    </div>
+
+    <table id="market-table">
+        <thead>
+            <tr>
+                <th>SYMBOL</th>
+                <th>BID</th>
+                <th>ASK</th>
+                <th>SPREAD</th>
+                <th>SPREAD %</th>
+                <th>ACTION</th>
+            </tr>
+        </thead>
+        <tbody id="table-body"></tbody>
+    </table>
+
+    <div class="status-bar">
+        <span class="live-dot"></span> 
+        LIVE MARKET FEED • BINANCE SPOT • 
+        <span id="last-update" class="last-update">Last updated: Just now</span>
+    </div>
+
+    <script>
+        let symbols = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT'];
+
+        async function fetchTicker(symbol) {
+            try {
+                const res = await fetch(`https://api.binance.com/api/v3/ticker/bookTicker?symbol=${symbol}`);
+                if (!res.ok) throw new Error('API Error');
+                return await res.json();
+            } catch (e) {
+                console.error(`Error fetching ${symbol}:`, e);
+                return null;
+            }
+        }
+
+        function calculateSpread(bid, ask) {
+            const spread = (parseFloat(ask) - parseFloat(bid)).toFixed(6);
+            const mid = (parseFloat(bid) + parseFloat(ask)) / 2;
+            const spreadPercent = mid > 0 ? ((parseFloat(spread) / mid) * 100).toFixed(4) : '0.0000';
+            return { spread, spreadPercent };
+        }
+
+        async function updateTable() {
+            const tbody = document.getElementById('table-body');
+            tbody.innerHTML = '';
+
+            const updateTime = new Date().toLocaleTimeString();
+            document.getElementById('last-update').textContent = `Last updated: ${updateTime}`;
+
+            for (let symbol of symbols) {
+                const data = await fetchTicker(symbol);
+                if (!data) {
+                    tbody.innerHTML += `
+                        <tr>
+                            <td class="symbol">${symbol}</td>
+                            <td colspan="5" style="color:#ff6666;">ERROR LOADING</td>
+                        </tr>`;
+                    continue;
+                }
+
+                const bid = parseFloat(data.bidPrice).toFixed(4);
+                const ask = parseFloat(data.askPrice).toFixed(4);
+                const { spread, spreadPercent } = calculateSpread(data.bidPrice, data.askPrice);
+
+                const spreadClass = parseFloat(spreadPercent) < 0.05 ? 'spread-tight' : 'spread-wide';
+
+                tbody.innerHTML += `
+                    <tr>
+                        <td class="symbol">${symbol}</td>
+                        <td class="bid">${bid}</td>
+                        <td class="ask">${ask}</td>
+                        <td class="${spreadClass}">${spread}</td>
+                        <td class="${spreadClass}">${spreadPercent}%</td>
+                        <td>
+                            <button onclick="executeTrade('${symbol}')" style="padding:6px 14px; font-size:0.85rem;">
+                                CAPTURE DELTA
+                            </button>
+                        </td>
+                    </tr>`;
+            }
+        }
+
+        function executeTrade(symbol) {
+            const msg = `Executing arbitrage on ${symbol}...\n\nDelta capture initiated.`;
+            alert(msg);
+            console.log(`%cTRADE EXECUTED → ${symbol}`, 'color:#00ff88; font-weight:bold;');
+        }
+
+        function addSymbol() {
+            const input = document.getElementById('new-symbol');
+            const newSym = input.value.trim().toUpperCase();
+            
+            if (newSym && !symbols.includes(newSym)) {
+                symbols.push(newSym);
+                input.value = '';
+                updateTable();
+            } else {
+                alert("Invalid or duplicate symbol!");
+            }
+        }
+
+        function resetSymbols() {
+            if (confirm("Reset to default symbols?")) {
+                symbols = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT'];
+                updateTable();
+            }
+        }
+
+        function refreshAll() {
+            updateTable();
+        }
+
+        // Auto refresh every 1.5 seconds
+        setInterval(updateTable, 1500);
+
+        // Initial load
+        window.onload = () => {
+            updateTable();
+        };
+    </script>
+</body>
+</html>
